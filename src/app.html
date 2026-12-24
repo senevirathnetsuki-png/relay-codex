@@ -1,0 +1,344 @@
+<header>
+  <div class="wrap row">
+    <strong class="brand"><img src="relay.svg" alt="" width="32" height="32" />Relay</strong>
+    <div class="nav row">
+      <button nz-button nzType="text" [class.chosen]="!archive()" (click)="view(false)">
+        <nz-icon nzType="appstore" />{{ t('看板', 'Board') }}
+      </button>
+      <button nz-button nzType="text" [class.chosen]="archive()" (click)="view(true)">
+        <nz-icon nzType="history" />{{ t('归档', 'Archive') }}
+      </button>
+    </div>
+    <div class="spacer"></div>
+    @if (data(); as b) {
+      <span class="repo"><nz-icon nzType="branches" /> {{ b.repo }}</span>
+      <button nz-button nzType="text" class="mode" (click)="help = true">
+        <i></i
+        >{{
+          b.demo
+            ? t('模拟演示', 'Demo')
+            : b.writable
+              ? t('可写', 'Write enabled')
+              : t('只读', 'Read only')
+        }}
+        <nz-icon nzType="question-circle" />
+      </button>
+    }
+    <button
+      nz-button
+      nzType="text"
+      class="lang"
+      (click)="toggleLanguage()"
+      [attr.aria-label]="t('Switch to English', '切换到中文')"
+    >
+      <nz-icon nzType="translation" />{{ t('EN', '中文') }}
+    </button>
+  </div>
+</header>
+<main class="wrap">
+  @if (disconnected()) {
+    <div role="alert">
+      {{ t('本地服务已断开，正在重连…', 'Local server disconnected. Reconnecting…') }}
+    </div>
+  }
+  @if (data(); as b) {
+    <section class="title row">
+      <div>
+        <div class="overline">CODEX <span>/</span> {{ archive() ? 'HISTORY' : 'WORKSPACE' }}</div>
+        <h1>{{ archive() ? t('任务归档', 'Task archive') : t('任务看板', 'Task board') }}</h1>
+      </div>
+      <div class="spacer"></div>
+      <button nz-button (click)="send(b.paused ? 'resume' : 'pause')" [disabled]="busy()">
+        <nz-icon [nzType]="b.paused ? 'play-circle' : 'pause-circle'" />{{
+          b.paused ? t('继续调度', 'Resume queue') : t('暂停调度', 'Pause queue')
+        }}
+      </button>
+      <button nz-button nzType="primary" (click)="create()">
+        <nz-icon nzType="plus" />{{ t('新建任务', 'New task') }}
+      </button>
+    </section>
+    <div class="agents">
+      @for (r of roles; track r) {
+        <button
+          nz-button
+          class="agent"
+          [style.--tone]="agents[r].color"
+          [class.on]="filter() === r"
+          [attr.aria-pressed]="filter() === r"
+          (click)="filter.set(filter() === r ? null : r)"
+        >
+          <span class="tile"><relay-avatar [role]="r" /></span>
+          <span class="caption"
+            ><b>{{ agents[r].name }}</b
+            ><small>{{ t(agents[r].zh, agents[r].en) }}</small></span
+          >
+          @if (running(r)) {
+            <span class="activity" [attr.aria-label]="t('运行中', 'Running')">
+              @for (h of [6, 12, 9, 19, 25, 12, 16, 8, 14, 6]; track $index) {
+                <i [style.height.px]="h" [style.animation-delay.ms]="$index * -135"></i>
+              }
+            </span>
+          } @else if (r === 'forge' && !b.writable) {
+            <span class="idle"><nz-icon nzType="lock" /> {{ t('已锁定', 'Locked') }}</span>
+          } @else {
+            <span class="idle">{{ t('空闲', 'Idle') }}</span>
+          }
+        </button>
+      }
+    </div>
+    <div class="tools row">
+      <span class="capacity"
+        ><i [class.hold]="b.paused"></i
+        >{{ b.paused ? t('调度已暂停', 'Queue paused') : t('并行任务', 'Active runs') }}
+        <b>{{ active().length }} / {{ b.limit }}</b></span
+      >
+      @if (filter(); as r) {
+        <button nz-button nzType="text" (click)="filter.set(null)">
+          {{ agents[r].name }} <nz-icon nzType="close" />
+        </button>
+      }
+      <div class="spacer"></div>
+      <label class="search"
+        ><nz-icon nzType="search" /><input
+          nz-input
+          type="search"
+          [placeholder]="t('搜索任务或角色', 'Find a task or agent')"
+          [attr.aria-label]="t('搜索', 'Search')"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+      /></label>
+    </div>
+    @if (!b.tasks.length && !archive() && !query() && !filter()) {
+      <div class="quick">
+        <div>
+          <b>{{ t('从一次只读检查开始', 'Start with a read-only review') }}</b>
+          <small>{{
+            t(
+              'Scout 梳理项目结构，Lens 找出可能的回归风险。确认任务后才会调用 Codex。',
+              'Scout maps the project and Lens checks for regressions. Review both instructions before starting.'
+            )
+          }}</small>
+        </div>
+        <span class="spacer"></span>
+        <button
+          nz-button
+          (click)="
+            create();
+            assigned = ['scout', 'lens'];
+            title = t('项目初检', 'First review');
+            prompt = t(
+              '检查项目的主要入口和测试。列出三项优先关注的发现，附文件路径和验证建议。',
+              'Inspect project entry points and tests. Give three priority findings with file paths and verification steps.'
+            )
+          "
+        >
+          {{ t('使用模板', 'Use template') }} <nz-icon nzType="arrow-right" />
+        </button>
+      </div>
+    } @else {
+      <section class="board" [class.four]="columns().length === 4">
+        @for (col of columns(); track col.key) {
+          <section class="lane" [class]="col.key">
+            <h2>
+              <nz-icon [nzType]="col.icon" />{{ t(col.zh, col.en) }} <span>{{ col.tasks.length }}</span>
+            </h2>
+            <div class="stack">
+              @for (job of col.tasks; track job.id) {
+                <button nz-button class="task" (click)="selected.set(job.id); refresh()">
+                  <span class="meta row"
+                    >R-{{ job.id.toString().padStart(3, '0') }} <span class="spacer"></span>
+                    @if (job.error || job.status === 'cancelled' || archive()) {
+                      <span>{{ label(job.status) }}</span>
+                    } @else if (job.status === 'queued') {
+                      <span>{{ job.created | date: 'HH:mm' }}</span>
+                    } @else {
+                      <span class="elapsed"><nz-icon nzType="clock-circle" /> {{ time(job) }}</span>
+                    }
+                  </span>
+                  <b>{{ job.title }}</b>
+                  <span class="brief">{{ job.prompt }}</span>
+                  @if (job.status === 'running') {
+                    <span class="stream"
+                      ><nz-icon nzType="code" />
+                      {{ job.last || t('等待智能体响应…', 'Waiting for agent…') }}</span
+                    >
+                  }
+                  <span class="owner row" [style.color]="agents[job.role].color"
+                    ><relay-avatar [role]="job.role" />{{ agents[job.role].name }}
+                    <span class="spacer"></span><nz-icon nzType="arrow-right"
+                  /></span>
+                </button>
+              } @empty {
+                <div class="empty">
+                  {{
+                    query() || filter() ? t('无匹配任务', 'No matches') : t('暂无任务', 'No tasks yet')
+                  }}
+                </div>
+              }
+            </div>
+          </section>
+        }
+      </section>
+    }
+    @if (b.demo) {
+      <p class="note">
+        {{
+          t(
+            '演示模式 · 任务在内存中模拟，不会调用 Codex。',
+            'Demo mode · Simulated tasks only. No Codex calls.'
+          )
+        }}
+        <button nz-button nzType="link" (click)="help = true">
+          {{ t('连接真实仓库', 'Connect a repository') }} <nz-icon nzType="arrow-right" />
+        </button>
+      </p>
+    }
+    <nz-modal
+      [(nzVisible)]="creating"
+      [nzTitle]="t('新建任务', 'New task')"
+      (nzOnCancel)="creating = false"
+      [nzOkText]="t('创建任务', 'Create task')"
+      [nzCancelText]="t('取消', 'Cancel')"
+      (nzOnOk)="send('create')"
+      [nzOkLoading]="busy()"
+      [nzOkDisabled]="!title.trim() || !prompt.trim() || !assigned.length"
+    >
+      <ng-container *nzModalContent>
+        <form nz-form nzLayout="vertical">
+          <nz-form-item
+            ><nz-form-label nzFor="title">{{ t('标题', 'Title') }}</nz-form-label>
+            <nz-form-control
+              ><input
+                id="title"
+                nz-input
+                name="title"
+                maxlength="96"
+                [(ngModel)]="title"
+                [placeholder]="t('例如，检查路由变更', 'Review routing changes')" /></nz-form-control
+          ></nz-form-item>
+          <nz-form-item
+            ><nz-form-label nzFor="prompt">{{ t('任务说明', 'Instructions') }}</nz-form-label>
+            <nz-form-control>
+              <textarea
+                id="prompt"
+                nz-input
+                name="prompt"
+                rows="5"
+                maxlength="12000"
+                [(ngModel)]="prompt"
+                [placeholder]="
+                  t('描述目标、范围和验收条件', 'Describe the goal, scope and acceptance criteria')
+                "
+              ></textarea></nz-form-control
+          ></nz-form-item>
+          <nz-form-item
+            ><nz-form-label nzFor="agents">{{
+              t('智能体 · 每个角色独立运行一次', 'Agents · One run per role')
+            }}</nz-form-label>
+            <nz-form-control
+              ><nz-select nzMode="multiple" nzId="agents" name="agents" [(ngModel)]="assigned">
+                @for (r of roles; track r) {
+                  <nz-option
+                    [nzLabel]="agents[r].name + ' · ' + t(agents[r].zh, agents[r].en)"
+                    [nzValue]="r"
+                    [nzDisabled]="r === 'forge' && !b.writable"
+                  />
+                }</nz-select></nz-form-control
+          ></nz-form-item>
+        </form>
+        <small>{{
+          b.demo
+            ? t('仅模拟，不调用模型。', 'Simulation only. No model usage.')
+            : t(
+                '每次运行使用 Codex 额度。仅 Forge 可修改文件，修改时独占队列。',
+                'Each run uses Codex quota. Only Forge can edit files and it runs alone.'
+              )
+        }}</small>
+      </ng-container>
+    </nz-modal>
+    <nz-modal
+      [(nzVisible)]="help"
+      [nzTitle]="t('运行模式', 'Run modes')"
+      [nzFooter]="null"
+      (nzOnCancel)="help = false"
+    >
+      <ng-container *nzModalContent>
+        <p>
+          {{
+            t(
+              '演示模式使用示例数据。连接本地 Git 仓库时，请先在终端登录 Codex，然后从 Relay 目录启动。',
+              'Demo uses sample data. To use a trusted local Git repository, sign in to Codex in a terminal and start from the Relay directory.'
+            )
+          }}
+        </p>
+        <pre>
+npx codex login
+npm start -- --repo "/path/to/repo" --port 4318</pre>
+        <p>
+          {{
+            t(
+              '访问 http://127.0.0.1:4318。默认只读。追加 --allow-writes 可启用 Forge 写入。',
+              'Open http://127.0.0.1:4318. Read-only by default. Append --allow-writes to enable Forge edits.'
+            )
+          }}
+        </p>
+        <small>{{
+          t(
+            '同一仓库只启动一个实例。真实任务使用你的 Codex 额度。',
+            'Run one instance per repository. Live tasks use your Codex quota.'
+          )
+        }}</small>
+      </ng-container>
+    </nz-modal>
+    <nz-drawer
+      [nzVisible]="!!details()"
+      [nzTitle]="t('任务详情', 'Run details')"
+      (nzOnClose)="selected.set(0)"
+      nzWidth="min(540px, 100vw)"
+    >
+      <ng-container *nzDrawerContent>
+        @if (details(); as job) {
+          <div class="row">
+            <relay-avatar [role]="job.role" />{{ agents[job.role].name }} · {{ label(job.status) }} ·
+            {{ time(job) }} <span class="spacer"></span>#{{ job.id }}
+          </div>
+          <h3>{{ job.title }}</h3>
+          <pre>{{ job.prompt }}</pre>
+          <small>{{ job.created | date: 'yyyy-MM-dd HH:mm:ss' }} · {{ job.tokens }} tokens</small>
+          @if (job.log?.length) {
+            <h4>{{ t('活动记录', 'Activity') }}</h4>
+            <pre>{{ job.log?.join('\n') }}</pre>
+          }
+          @if (job.output) {
+            <h4>{{ t('输出', 'Output') }}</h4>
+            <pre aria-live="polite">{{ job.output }}</pre>
+          }
+          @if (job.error) {
+            <pre role="alert">{{ job.error }}</pre>
+          }
+          <div class="actions row">
+            @if (job.ended) {
+              <button nz-button [disabled]="busy()" (click)="send('archive', job.id)">
+                <nz-icon nzType="inbox" />{{
+                  job.archived ? t('还原', 'Restore') : t('归档', 'Archive')
+                }}
+              </button>
+              <button
+                nz-button
+                nzType="primary"
+                [disabled]="busy() || (!b.writable && job.role === 'forge')"
+                (click)="send('retry', job.id)"
+              >
+                <nz-icon nzType="redo" />{{ t('重新运行', 'Run again') }}
+              </button>
+            } @else {
+              <button nz-button nzDanger [disabled]="busy()" (click)="send('cancel', job.id)">
+                <nz-icon nzType="stop" />{{ t('取消任务', 'Cancel run') }}
+              </button>
+            }
+          </div>
+        }
+      </ng-container>
+    </nz-drawer>
+  }
+</main>

@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": { "analytics": false, "cache": { "enabled": false } },
+  "projects": {
+    "relay": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "outputPath": "dist/relay",
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "tsConfig": "tsconfig.json",
+            "styles": ["node_modules/ng-zorro-antd/ng-zorro-antd.dark.min.css", "src/styles.css"],
+            "assets": [{ "glob": "**/*", "input": "public" }],
+            "optimization": {
+              "styles": { "minify": true, "inlineCritical": false },
+              "scripts": true,
+              "fonts": false
+            }
+          }
+        }
+      }
+    }
+  }
+}
